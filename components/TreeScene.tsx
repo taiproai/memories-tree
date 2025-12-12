@@ -8,6 +8,8 @@ import { AppState, HandData, ParticleData, GestureType } from '../types';
 // Constants for animation
 const LERP_SPEED = 0.05;
 const ROTATION_SPEED = 0.5;
+// Festive Light Palette
+const LIGHT_COLORS = ['#ff0000', '#00ff00', '#0088ff', '#ffff00', '#ff00ff', '#ff8800', '#ffffff'];
 
 interface TreeSceneProps {
   appState: AppState;
@@ -19,7 +21,9 @@ interface TreeSceneProps {
 // Reusable Geometry to save draw calls
 const boxGeo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
 const sphereGeo = new THREE.SphereGeometry(0.08, 16, 16);
-const planeGeo = new THREE.PlaneGeometry(1, 1); // For photos
+const lightGeo = new THREE.SphereGeometry(0.05, 8, 8); 
+const leafGeo = new THREE.TetrahedronGeometry(0.12, 0); 
+const planeGeo = new THREE.PlaneGeometry(1, 1); 
 
 export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos, setAppState }) => {
   const groupRef = useRef<THREE.Group>(null);
@@ -29,15 +33,18 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
   // Generate Particle Data
   const particles = useMemo(() => {
     const data: ParticleData[] = [];
-    const count = 300; // Total particles
-    const treeHeight = 8;
-    const maxRadius = 3.5;
+    const count = 1300; // Slightly more particles for richness
+    const treeHeight = 10;
+    const maxRadius = 4;
 
-    // Helper for tree shape
+    // Helper for tree shape (Cone volume)
     const getTreePos = (i: number, total: number) => {
-      const y = (i / total) * treeHeight - (treeHeight / 2); // Bottom to top
-      const radius = ((treeHeight / 2 - y) / treeHeight) * maxRadius;
-      const angle = i * 0.5; // Spiral
+      const pct = i / total; 
+      const y = pct * treeHeight - (treeHeight / 2); 
+      const baseRadius = ((treeHeight / 2 - y) / treeHeight) * maxRadius;
+      const radius = baseRadius * Math.sqrt(Math.random()); 
+      
+      const angle = i * 2.39996; 
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
       return new THREE.Vector3(x, y, z);
@@ -45,7 +52,7 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
 
     // Helper for scattered shape
     const getScatteredPos = () => {
-      const range = 10;
+      const range = 12;
       return new THREE.Vector3(
         (Math.random() - 0.5) * range,
         (Math.random() - 0.5) * range,
@@ -53,29 +60,66 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
       );
     };
 
-    // 1. Photos
-    photos.forEach((url, i) => {
-      data.push({
-        id: `photo-${i}`,
-        type: 'PHOTO',
-        positionTree: getTreePos(i * (count / photos.length), count).addScalar(0.2), // Push out slightly
-        positionScattered: getScatteredPos(),
-        rotation: new THREE.Euler(0, Math.random() * Math.PI, 0),
-        scale: 1,
-        textureUrl: url
-      });
-    });
+    let photoIndex = 0;
 
-    // 2. Ornaments
     for (let i = 0; i < count; i++) {
-      const isRed = Math.random() > 0.5;
+      const posTree = getTreePos(i, count);
+      const posScattered = getScatteredPos();
+      
+      let type: ParticleData['type'] = 'LEAF';
+      let scale = Math.random() * 0.5 + 0.5;
+      let rot = new THREE.Euler(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+      let color: string | undefined = undefined;
+
+      // Distribute types
+      const rand = Math.random();
+      
+      // 1. Photos
+      if (photoIndex < photos.length && rand > 0.96) {
+        type = 'PHOTO';
+        scale = 1.2;
+        const radiusAtHeight = ((treeHeight / 2 - posTree.y) / treeHeight) * maxRadius;
+        const currentAngle = Math.atan2(posTree.z, posTree.x);
+        posTree.set(
+          Math.cos(currentAngle) * (radiusAtHeight + 0.5),
+          posTree.y,
+          Math.sin(currentAngle) * (radiusAtHeight + 0.5)
+        );
+        rot = new THREE.Euler(0, currentAngle + Math.PI / 2, 0); 
+        photoIndex++;
+      }
+      // 2. Lights (18%) - Multi-colored
+      else if (rand < 0.18) {
+        type = 'LIGHT';
+        scale = Math.random() * 0.4 + 0.4;
+        posTree.multiplyScalar(1.05); // Push out
+        color = LIGHT_COLORS[Math.floor(Math.random() * LIGHT_COLORS.length)];
+      }
+      // 3. Ornaments (20%) - Mixed Colors
+      else if (rand < 0.38) {
+        const ornamentRand = Math.random();
+        if (ornamentRand < 0.3) type = 'ORNAMENT_RED';
+        else if (ornamentRand < 0.6) type = 'ORNAMENT_GOLD';
+        else if (ornamentRand < 0.8) type = 'ORNAMENT_BLUE';
+        else type = 'ORNAMENT_SILVER';
+        
+        scale = Math.random() * 0.5 + 0.5;
+        posTree.multiplyScalar(1.02);
+      }
+      // 4. Leaves (Remaining)
+      else {
+        type = 'LEAF';
+      }
+
       data.push({
-        id: `ornament-${i}`,
-        type: isRed ? 'ORNAMENT_RED' : 'ORNAMENT_GOLD',
-        positionTree: getTreePos(i, count),
-        positionScattered: getScatteredPos(),
-        rotation: new THREE.Euler(Math.random(), Math.random(), Math.random()),
-        scale: Math.random() * 0.5 + 0.5,
+        id: `p-${i}`,
+        type,
+        positionTree: posTree,
+        positionScattered: posScattered,
+        rotation: rot,
+        scale,
+        textureUrl: type === 'PHOTO' ? photos[photoIndex - 1] : undefined,
+        color
       });
     }
 
@@ -86,17 +130,13 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
   useFrame((state, delta) => {
     if (!groupRef.current) return;
 
-    // 1. Group Rotation based on Hand X (if present) or Auto-spin
     if (handData.isPresent && appState !== AppState.FOCUSED) {
-      // Map hand X (0-1) to rotation speed
       const targetRotY = (handData.x - 0.5) * 2 * ROTATION_SPEED;
       groupRef.current.rotation.y += targetRotY * delta;
     } else if (appState === AppState.TREE) {
-      groupRef.current.rotation.y += 0.1 * delta;
+      groupRef.current.rotation.y += 0.15 * delta;
     }
 
-    // 2. Gesture State Switching Logic
-    // Only switch if we have a clear gesture and aren't locked in focus
     if (handData.gesture === GestureType.OPEN_PALM && appState === AppState.TREE) {
       setAppState(AppState.SCATTERED);
     }
@@ -105,12 +145,7 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
         setFocusedIndex(null);
     }
 
-    // 3. Pinch to Focus Logic
-    // If scattered, pinch, and we are "hovering" (conceptually) near a photo? 
-    // Simplified: If scattered and pinch, focus the photo closest to center or random if none focused
     if (appState === AppState.SCATTERED && handData.gesture === GestureType.PINCH && !focusedIndex) {
-        // Find a random photo to focus on for demo purposes, 
-        // real implementation would raycast from hand position
         const photoIndices = particles.map((p, i) => p.type === 'PHOTO' ? i : -1).filter(i => i !== -1);
         if (photoIndices.length > 0) {
             const randomPhoto = photoIndices[Math.floor(Math.random() * photoIndices.length)];
@@ -122,13 +157,11 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
 
   return (
     <>
-      {/* Lighting & Environment */}
-      <ambientLight intensity={0.2} color="#001100" />
-      <spotLight position={[10, 10, 10]} angle={0.5} penumbra={1} intensity={2} color="#ffd700" castShadow />
-      <pointLight position={[-10, -5, -10]} intensity={1} color="#ff0000" />
-      <Environment preset="city" />
+      <ambientLight intensity={0.1} color="#001100" />
+      <spotLight position={[10, 10, 10]} angle={0.5} penumbra={1} intensity={2} color="#ffffff" castShadow />
+      <pointLight position={[-10, -5, -10]} intensity={1} color="#5555ff" />
+      <Environment preset="night" />
 
-      {/* Main Group */}
       <group ref={groupRef}>
         {particles.map((data, i) => (
           <Particle 
@@ -141,9 +174,8 @@ export const TreeScene: React.FC<TreeSceneProps> = ({ appState, handData, photos
         ))}
       </group>
 
-      {/* Post Processing */}
       <EffectComposer enableNormalPass={false}>
-        <Bloom luminanceThreshold={0.2} mipmapBlur intensity={1.5} radius={0.6} />
+        <Bloom luminanceThreshold={0.2} mipmapBlur intensity={2.0} radius={0.6} />
         <Noise opacity={0.02} />
         <Vignette eskil={false} offset={0.1} darkness={1.1} />
       </EffectComposer>
@@ -160,42 +192,47 @@ const Particle: React.FC<{
 }> = ({ data, appState, isFocused, handData }) => {
   const meshRef = useRef<THREE.Mesh>(null);
   const targetPos = useRef(new THREE.Vector3());
-  // Use useMemo to avoid recreating the vector every frame/render
   const targetScaleVec = useMemo(() => new THREE.Vector3(), []); 
   const texture = useTexture(data.type === 'PHOTO' ? (data.textureUrl || '') : 'https://picsum.photos/200/200');
+  
+  // Random phase for blinking lights
+  const randomPhase = useMemo(() => Math.random() * 100, []);
 
   useFrame((state, delta) => {
     if (!meshRef.current) return;
 
-    // Determine Target Position based on State
     if (isFocused) {
-      // Bring to front center
-      // Invert group rotation roughly to face camera
       targetPos.current.set(0, 0, 4); 
       meshRef.current.lookAt(state.camera.position);
     } else if (appState === AppState.TREE) {
       targetPos.current.copy(data.positionTree);
     } else {
-      // SCATTERED
       targetPos.current.copy(data.positionScattered);
-      
-      // Subtle float effect
       targetPos.current.y += Math.sin(state.clock.elapsedTime + data.positionScattered.x) * 0.002;
     }
 
-    // Lerp Position
     meshRef.current.position.lerp(targetPos.current, LERP_SPEED * (isFocused ? 2 : 1));
 
-    // Scale Logic
     let targetScale = data.scale;
-    if (isFocused) targetScale = 3; // Zoom in
+    if (isFocused) targetScale = 3; 
     else if (data.type === 'PHOTO') targetScale = 0.8;
 
-    // Use vector lerp to avoid lerpScalar error
+    // Enhanced Twinkle Logic for Lights
+    if (data.type === 'LIGHT' && !isFocused) {
+        // Create a sharp blink effect
+        const t = state.clock.elapsedTime * 2 + randomPhase;
+        const blink = Math.sin(t) > 0.8 ? 1.5 : 0.8; // Burst brightness
+        targetScale *= blink;
+        
+        // Dynamic material emissive update to make it pulse
+        if (meshRef.current.material instanceof THREE.MeshStandardMaterial) {
+           meshRef.current.material.emissiveIntensity = blink * 3;
+        }
+    }
+
     targetScaleVec.setScalar(targetScale);
     meshRef.current.scale.lerp(targetScaleVec, LERP_SPEED);
 
-    // Rotation
     if (!isFocused) {
         meshRef.current.rotation.x += 0.01 * (data.id.charCodeAt(0) % 2 ? 1 : -1);
         meshRef.current.rotation.y += 0.01;
@@ -203,32 +240,90 @@ const Particle: React.FC<{
   });
 
   // Materials
-  const goldMaterial = useMemo(() => new THREE.MeshStandardMaterial({ 
-    color: "#FFD700", roughness: 0.1, metalness: 0.8, emissive: "#553300" 
-  }), []);
-  
-  const redMaterial = useMemo(() => new THREE.MeshStandardMaterial({ 
-    color: "#8B0000", roughness: 0.2, metalness: 0.6, emissive: "#220000" 
-  }), []);
+  const materials = useMemo(() => {
+    return {
+      gold: new THREE.MeshStandardMaterial({ 
+        color: "#FFD700", roughness: 0.1, metalness: 0.9, emissive: "#553300", emissiveIntensity: 0.2
+      }),
+      red: new THREE.MeshStandardMaterial({ 
+        color: "#AA0000", roughness: 0.15, metalness: 0.7, emissive: "#220000", emissiveIntensity: 0.2
+      }),
+      blue: new THREE.MeshStandardMaterial({ 
+        color: "#0033AA", roughness: 0.15, metalness: 0.8, emissive: "#000044", emissiveIntensity: 0.2
+      }),
+      silver: new THREE.MeshStandardMaterial({ 
+        color: "#E0E0E0", roughness: 0.2, metalness: 1.0, emissive: "#222222", emissiveIntensity: 0.1
+      }),
+      leaf: new THREE.MeshStandardMaterial({
+        color: "#0a3a12", roughness: 0.8, metalness: 0.1
+      }),
+    };
+  }, []);
 
   if (data.type === 'PHOTO') {
     return (
       <mesh ref={meshRef} geometry={planeGeo}>
         <meshBasicMaterial map={texture} side={THREE.DoubleSide} toneMapped={false} />
-        {/* Glow border */}
         <mesh scale={[1.05, 1.05, 1]} position={[0,0,-0.01]}>
              <planeGeometry args={[1,1]} />
-             <meshBasicMaterial color="#ffffaa" transparent opacity={0.5} />
+             {/* Rainbow rim effect for photos */}
+             <meshBasicMaterial color="#ffffff" transparent opacity={0.3} />
         </mesh>
       </mesh>
     );
   }
 
+  // Handle Dynamic Light Material
+  if (data.type === 'LIGHT') {
+      return (
+          <mesh 
+            ref={meshRef} 
+            geometry={lightGeo} 
+            rotation={data.rotation}
+          >
+              <meshStandardMaterial 
+                  color={data.color || '#ffffff'} 
+                  emissive={data.color || '#ffffff'}
+                  emissiveIntensity={2}
+                  toneMapped={false}
+              />
+          </mesh>
+      );
+  }
+
+  let geometry;
+  let material;
+
+  switch (data.type) {
+    case 'ORNAMENT_GOLD':
+      geometry = boxGeo;
+      material = materials.gold;
+      break;
+    case 'ORNAMENT_RED':
+      geometry = sphereGeo;
+      material = materials.red;
+      break;
+    case 'ORNAMENT_BLUE':
+      geometry = sphereGeo;
+      material = materials.blue;
+      break;
+    case 'ORNAMENT_SILVER':
+      geometry = boxGeo; // Use box for silver to add variety in shape too
+      material = materials.silver;
+      break;
+    case 'LEAF':
+    default:
+      geometry = leafGeo;
+      material = materials.leaf;
+      break;
+  }
+
   return (
     <mesh 
       ref={meshRef} 
-      geometry={data.type.includes('GOLD') ? boxGeo : sphereGeo} 
-      material={data.type.includes('GOLD') ? goldMaterial : redMaterial} 
+      geometry={geometry} 
+      material={material} 
+      rotation={data.rotation}
     />
   );
 };

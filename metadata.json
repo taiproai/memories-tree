@@ -1,5 +1,5 @@
 {
-  "name": "Gesture Christmas Tree",
+  "name": "thầy thạch đẹp trai",
   "description": "A cinematic 3D interactive Christmas tree controlled by hand gestures using MediaPipe and Three.js.",
   "requestFramePermissions": [
     "camera"
